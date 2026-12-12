@@ -19,41 +19,8 @@ const fs = require('fs');
 const path = require('path');
 const { parseCSV } = require('./ledger');
 
-// ── CONTEXT.md 解析（表格/散文双格式，与 resume-review.js 的 ruleRows 同思路）
-
-function section(md, heading) {
-  const lines = String(md || '').split(/\r?\n/);
-  const s = lines.findIndex((l) => heading.test(l));
-  if (s < 0) return '';
-  const e = lines.findIndex((l, i) => i > s && /^##\s/.test(l));
-  return lines.slice(s + 1, e < 0 ? undefined : e).join('\n');
-}
-
-function rowsOf(text) {
-  const table = String(text).split(/\r?\n/)
-    .filter((l) => /^\s*\|/.test(l) && !/^\s*\|[\s|:-]+\|?\s*$/.test(l))
-    .map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.replace(/[*`]/g, '').trim()));
-  if (table.length) return table;
-  return String(text).split(/\r?\n/)
-    .map((l) => l.match(/^\s*[-*]\s*([^：:]+)[：:]\s*(.+)$/))
-    .filter(Boolean).map((m) => [m[1].replace(/\*\*/g, '').trim(), m[2].trim()]);
-}
-
-function readRoles(dataHome) {
-  const file = path.join(dataHome, 'CONTEXT.md');
-  if (!fs.existsSync(file)) return { roles: [], contextMissing: true };
-  const ctx = fs.readFileSync(file, 'utf8');
-  const rows = rowsOf(section(ctx, /^##\s*四、/));
-  return {
-    contextMissing: false,
-    roles: rows.filter((r) => r[0] && !/^（|待梳理|岗位$/.test(r[0])).map((r) => ({
-      name: r[0],
-      priority: r[1] || '',
-      status: (r[2] || '').trim(),
-      internal: r[4] || '',   // 对内笔记相对路径
-    })),
-  };
-}
+const { section, rowsOf, readRoles, versionInfo, readDocument } = require('./roles');
+const { scanHandoffs } = require('./handoffs');
 
 function readLedgerSafe(dataHome, ledgerRel) {
   const file = path.join(dataHome, ledgerRel);
@@ -77,11 +44,8 @@ function readInbox(dataHome) {
 
 /** 对内笔记里的关键词迭代表：最近一轮的有效词/无效词 */
 function readIteration(dataHome, relPath) {
-  if (!relPath) return null;
-  const file = path.resolve(dataHome, relPath);
-  const internalDir = path.resolve(dataHome, '01-jd', '_internal');
-  if (!file.startsWith(internalDir + path.sep) || !fs.existsSync(file)) return null;
-  const md = fs.readFileSync(file, 'utf8');
+  const md = readDocument(dataHome, relPath, '01-jd/_internal');
+  if (!md) return null;
   const rows = rowsOf(section(md, /##\s*关键词迭代表/));
   if (rows.length < 2) return null;
   const filled = rows.slice(1).filter((r) => r[1] && r[1] !== 'YYYY-MM-DD' && (r[2] || r[3]));
@@ -93,11 +57,14 @@ function readIteration(dataHome, relPath) {
 // ── 主扫描
 
 function scan(dataHome, ledgerRel) {
-  const { roles, contextMissing } = readRoles(dataHome);
+  const registry = readRoles(dataHome);
+  const { roles, contextMissing, resolve } = registry;
+  const handoffs = scanHandoffs(dataHome, registry);
+  const roleName = (label) => resolve(label)?.name || label;
   const ledger = readLedgerSafe(dataHome, ledgerRel);
   const inbox = readInbox(dataHome);
   const actions = [];      // 建议动作（带触发指令，用户复制一句话即可）
-  const warnings = [];
+  const warnings = [...handoffs.warnings];
 
   if (contextMissing) {
     warnings.push('找不到 CONTEXT.md —— 这个工作区还没初始化？说「初始化招聘工作区」');
@@ -111,7 +78,7 @@ function scan(dataHome, ledgerRel) {
   let totals = { total: 0, toScreen: 0, passed: 0, greeted: 0, noHardGate: 0, noRating: 0, repliedPending: 0 };
   if (ledger) {
     for (const row of ledger.rows) {
-      const role = ledger.at(row, '应聘岗位') || '(未填岗位)';
+      const role = roleName(ledger.at(row, '应聘岗位')) || '(未填岗位)';
       const status = ledger.at(row, '状态').trim();
       const hard = ledger.at(row, '硬门槛').trim();
       const rating = ledger.at(row, '评级').trim();
@@ -136,7 +103,7 @@ function scan(dataHome, ledgerRel) {
   const unreadByRole = new Map();
   for (const it of inbox.items) {
     if (it.handled) continue;
-    const role = it.role || '(未关联岗位)';
+    const role = roleName(it.role) || '(未关联岗位)';
     unreadByRole.set(role, (unreadByRole.get(role) || 0) + 1);
   }
   const unreadTotal = [...unreadByRole.values()].reduce((a, b) => a + b, 0);
@@ -147,7 +114,17 @@ function scan(dataHome, ledgerRel) {
     const unread = unreadByRole.get(role.name) || 0;
     const needsGrill = /待梳理|未梳理/.test(role.status);
     const iter = readIteration(dataHome, role.internal);
-    return { ...role, ...stat, unread, needsGrill, iter };
+    const pending = handoffs.batches.filter((batch) => batch.roleId === role.id && !batch.acknowledged);
+    let versionState = '';
+    if (role.id) {
+      try {
+        versionState = versionInfo(dataHome, registry.context, role);
+      } catch (error) {
+        versionState = error.message;
+      }
+      if (versionState !== '已核对') warnings.push(role.id + ' · ' + versionState);
+    }
+    return { ...role, ...stat, unread, needsGrill, iter, pending, versionState };
   });
   // 台账里有、但 CONTEXT 没登记的岗位（提醒补登记，避免状态分裂）
   for (const [name, stat] of byRole) {
@@ -162,8 +139,19 @@ function scan(dataHome, ledgerRel) {
     return pa - pb;
   });
 
+  const registered = roles.some((role) => role.id);
+  const isActive = (rc) => !registered || (rc.id && rc.versionState === '已核对' && /^(已开放|开放中|在招)/.test(rc.status));
+
   // 决策卡：按优先级生成建议动作（每条都带一句可直接复制的话）
   for (const rc of roleCards) {
+    if (rc.pending?.length) {
+      actions.push({
+        role: rc.name, kind: 'handoff', urgency: 1, free: true,
+        why: rc.pending.length + ' 批跨 Space 资料待核对',
+        say: '预览 ' + rc.id + ' 的待交接批次',
+      });
+    }
+    if (!isActive(rc)) continue;
     if (rc.needsGrill) {
       actions.push({
         role: rc.name, kind: 'grill', urgency: 2,
@@ -214,10 +202,12 @@ function scan(dataHome, ledgerRel) {
       });
     }
   }
-  if (totals.greeted > 0) {
+  const activeGreeted = roleCards.filter(isActive)
+    .reduce((sum, rc) => sum + (rc.greeted || 0), 0);
+  if (activeGreeted > 0) {
     actions.push({
       role: '(全岗位)', kind: 'followup', urgency: 3,
-      why: `${totals.greeted} 人已打招呼，超 48 小时没回复的可以追一下`,
+      why: `${activeGreeted} 人已打招呼，超 48 小时没回复的可以追一下`,
       say: '看看哪些人打招呼后没回复',
       free: true,
     });
@@ -267,14 +257,23 @@ function toText(s) {
 
   for (const rc of s.roleCards) {
     const pri = rc.priority ? `（优先级 ${rc.priority}）` : '';
-    L.push(`▸ ${rc.name}${pri} — ${rc.status || '(状态未填)'}`);
+    const identity = rc.id ? rc.id + ' · ' + rc.version + ' · ' : '';
+    L.push(`▸ ${identity}${rc.name}${pri} — ${rc.status || '(状态未填)'}`);
+    for (const batch of rc.pending || []) {
+      const unit = batch.type === 'leads' ? '条线索' : '项资料';
+      const issues = batch.issues.length ? ' · ' + batch.issues.join('，') : '';
+      L.push(`   待交接 · ${batch.date} · ${batch.source} · ${batch.count} ${unit}${issues}`);
+    }
+    if (rc.pending?.some((batch) => ['leads', 'keywords'].includes(batch.type))) {
+      L.push('   可只读查看 · 「回测 ' + rc.id + ' 的搜索词，核对跨渠道重复」');
+    }
     const bits = [];
     if (rc.unread) bits.push(`未读 ${rc.unread}`);
     if (rc.noHardGate) bits.push(`待过硬门槛 ${rc.noHardGate}`);
     if (rc.toScreen) bits.push(`待初筛 ${rc.toScreen}`);
     if (rc.passed) bits.push(`已过初筛 ${rc.passed}`);
     if (rc.greeted) bits.push(`已打招呼 ${rc.greeted}`);
-    if (!bits.length) bits.push('暂无候选人');
+    if (!bits.length) bits.push(rc.total ? '台账 ' + rc.total + ' 人' : '台账 0 人');
     L.push('   ' + bits.join(' · '));
     if (rc.needsGrill) L.push('   ⚠️ 标准未梳理 —— 先做这个，否则初筛没有依据');
     if (rc.iter && rc.iter.rounds) {

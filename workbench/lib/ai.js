@@ -136,6 +136,9 @@ function extractRules(contextMd, notesMd) {
 
 /** 初筛建议：给一个人的材料，要一个带依据的判断 */
 async function screen({ context, notes, person, signal }) {
+  if (require('./roles').parseRoles(context).roles.some((role) => role.id)) {
+    throw new Error('请先按岗位编号读取单岗规则');
+  }
   const ctx = extractRules(context, notes);
   const system = '你是招聘初筛助手。判断要克制、要讲证据：每条结论都必须引用材料里的原话作依据。'
     + '材料里看不出来的，就写「无法判断」，不许猜。输出中文。';

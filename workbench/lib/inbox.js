@@ -1,4 +1,5 @@
 'use strict';
+const { beforeHonors } = require('./resume-boundary');
 
 const fs = require('fs');
 const path = require('path');
@@ -215,7 +216,7 @@ class Inbox {
     if (path.dirname(full) !== dir || !fs.statSync(full).isFile()) throw new Error('简历截图路径无效。');
     const state = this.read();
     state.items.find((i) => i.id === id).resume = {
-      file: path.basename(full), text: String(text || '').slice(0, 50000), fetchedAt: new Date().toISOString(), review: null,
+      file: path.basename(full), text: beforeHonors(String(text || '')).slice(0, 50000), fetchedAt: new Date().toISOString(), review: null,
     };
     atomicJSON(this.file, state);
   }

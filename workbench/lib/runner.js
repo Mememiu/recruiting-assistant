@@ -1,4 +1,5 @@
 'use strict';
+const { beforeHonors } = require('./resume-boundary');
 /**
  * 任务执行器 —— 带确认票据与命令白名单
  *
@@ -195,7 +196,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const report = require('./report');
 const { screen: aiScreen, vision: aiVision, loadCfg } = require('./ai');
-const { reviewResume, hardgateVerdict } = require('./resume-review');
+const { reviewResume, hardgateVerdict, readLocalStandards } = require('./resume-review');
 
 function chatArgs(item) {
   return item.remoteId ? ['chat', '--id', item.remoteId] : ['chat', item.name];
@@ -478,7 +479,7 @@ const TASKS = {
       // 台账缺这些列时 indexOf 返回 -1，写入会静默丢失（写进数组的 -1 属性，CSV 序列化时消失）。
       // 宁可报错让人加列，也不要假装修完。
       if (iAi < 0) throw new Error('台账缺少「AI建议」列，请在表头补上（见 skills/recruit-daily/references/ledger-and-report.md）再跑。');
-      const context = fs.readFileSync(path.join(ctx.dataHome, 'CONTEXT.md'), 'utf8');
+      if (!fs.existsSync(path.join(ctx.dataHome, 'CONTEXT.md'))) throw new Error('缺少 CONTEXT.md');
 
       const targets = rows.filter((r) => r[iStatus] === '待初筛' && !r[iAi]
         && (!ctx.targetRole || r[iRole] === ctx.targetRole));
@@ -500,15 +501,14 @@ const TASKS = {
         const name = row[iName];
         // 命脉技能写在对内笔记（01-jd/_internal/<role>.md）里，是 AI 初筛的一票否决依据，
         // 必须一起喂给模型——否则第 2 条「命脉是否命中」只能答「无法判断」。
-        const notesPath = path.join(ctx.dataHome, '01-jd', '_internal', (row[iRole] || '') + '.md');
-        const notes = fs.existsSync(notesPath) ? fs.readFileSync(notesPath, 'utf8') : '';
+        const { context, notes } = readLocalStandards(ctx.dataHome, row[iRole]);
         // 简历正文（机器识别）是命脉证据的主要来源：真机调试、模块联调的具体细节都在里面。
         // 台账「简历路径」列指向 runtime/resumes/inbox/ 下的 OCR 文本；没有就读不到，只能用免费档案。
         let resumeText = '';
         const iResume = header.indexOf('简历路径');
         const resumePath = iResume >= 0 ? row[iResume] : '';
         if (resumePath && /\.(txt|md)$/i.test(resumePath) && fs.existsSync(resumePath)) {
-          try { resumeText = fs.readFileSync(resumePath, 'utf8').slice(0, 12000); } catch (e) { /* 路径失效就跳过 */ }
+          try { resumeText = beforeHonors(fs.readFileSync(resumePath, 'utf8')).slice(0, 12000); } catch (e) { /* 路径失效就跳过 */ }
         }
         const person = [
           `姓名: ${name}`,
@@ -620,6 +620,11 @@ const TASKS = {
         const jpg = txt.replace(/\.(txt|md)$/i, '.vision.jpg');
         if (!fs.existsSync(png)) { fail++; logs.push(`${name}：没有对应截图（${path.basename(png)}），跳过`); continue; }
         try {
+          const sourceText = fs.readFileSync(txt, 'utf8');
+          if (beforeHonors(sourceText) !== sourceText) {
+            logs.push('原图包含所获荣誉及后文，跳过整图复核。');
+            continue;
+          }
           if (!fs.existsSync(jpg)) {
             const spec = pythonPrepCommand(png, jpg);
             const prep = await new Promise((resolve) => {
@@ -638,8 +643,7 @@ const TASKS = {
             `现职/背景: ${row[iBg]}`,
             `聊天/备注: ${row[iNote]}`,
           ].join('\n');
-          const notesPath = path.join(ctx.dataHome, '01-jd', '_internal', (row[iRole] || '') + '.md');
-          const notes = fs.existsSync(notesPath) ? fs.readFileSync(notesPath, 'utf8') : '';
+          const { notes } = readLocalStandards(ctx.dataHome, row[iRole]);
           const prompt = [
             '## 岗位标准（判断方向是否一致用）', notes || '（未找到对内笔记）', '',
             '## 候选人基本信息', person, '',
@@ -898,4 +902,4 @@ function control(action) {
   return { ok: true };
 }
 
-module.exports = { TASKS, preview, run, control, validate, getState: () => STATE, ALLOWED_SUBCOMMANDS };
+module.exports = { recognizeResume, TASKS, preview, run, control, validate, getState: () => STATE, ALLOWED_SUBCOMMANDS };

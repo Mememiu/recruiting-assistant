@@ -2,7 +2,16 @@
 
 一个围绕真实岗位要求工作的 AI 招聘助手，协助把岗位梳理、寻找候选人、简历初筛、跟进和招聘复盘连成一条线。它负责整理信息、提供有依据的建议；录用判断和对外动作仍由招聘负责人决定。
 
-Assistant 目前正在迭代过程之中，本次迭代将产生分支，未来可以借助 ego 这类 agent 浏览器实现不干扰桌面其他页面浏览，也同样保留原有的 Boss-cli
+## Codex 与 ego-browser 寻访流程
+
+安装 ego-browser 并在本机登录招聘平台后，可通过 [每日招聘 Skill](skills/recruit-daily/SKILL.md) 按岗位开展寻访。先明确 AI 接管的平台和人工负责的平台，再开始操作。原有 boss-cli 和工作台使用说明见下文。
+
+- [多岗位与资料交接](skills/recruit-import/SKILL.md) 支持岗位编号、别名、资料版本和跨工作区交接。
+- [双平台协作](skills/market-talent-mapping/references/collaboration.md) 支持 BOSS 直聘、猎聘分工，记录人工与 AI 来源，核对重复人选。
+- [在线简历采集](skills/resume-review/references/capture.md) 支持 BOSS 长画面分段识别、猎聘正文区块提取、字段一致性和岗位关键字段检查。识别不全时保留待核状态。
+- [关键词回测](skills/recruit-import/references/backtest.md) 按同岗去重新增复盘。寻访时根据结果调整搜索词，岗位要求保持不变。
+
+真实岗位、候选人、交接文件和运行记录保留在本地。平台页面可能变化，首次使用请先用模拟数据验证，再按授权小范围核对。
 
 ## 能做什么
 

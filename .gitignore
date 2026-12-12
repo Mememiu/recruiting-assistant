@@ -25,3 +25,6 @@ node_modules/
 /.impeccable/review/
 # OCR 依赖（install-ocr 创建的 venv，约 200MB，不入库）
 workbench/.venv-ocr/
+
+# 本地交接记录
+/HANDOFF.md

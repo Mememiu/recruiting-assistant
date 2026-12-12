@@ -1,4 +1,5 @@
 'use strict';
+const { beforeHonors } = require('./resume-boundary');
 /**
  * 台账读写 —— 工作台的数据层
  *
@@ -77,9 +78,19 @@ class Ledger {
   /** New inbox writes preserve every column and replace only a fully serialized file. */
   write(header, rows) {
     if (new Set(header).size !== header.length || rows.some((r) => r.length !== header.length)) throw new Error('台账列数异常，未保存。');
+    // Do not rewrite historic text when changing an unrelated cell.
+    const id = header.indexOf('序号');
+    let old;
+    const safeRows = rows.map(row => row.map((v,i) => {
+      if (/^(序号|姓名|应聘岗位|简历路径|状态|更新时间)$/.test(header[i])) return v;
+      const kept = beforeHonors(v);
+      if (v === kept || id < 0 || !row[id]) return kept;
+      old ??= new Map(this.readStrict().rows.map(previous => [previous[id], previous]));
+      return old.get(row[id])?.[i] === v ? v : kept;
+    }));
     const temp = this.file + '.' + crypto.randomUUID() + '.tmp';
     try {
-      fs.writeFileSync(temp, toCSV([header, ...rows]), { mode: 0o600 });
+      fs.writeFileSync(temp, toCSV([header, ...safeRows]), { mode: 0o600 });
       const backupTo = this.backup();
       fs.renameSync(temp, this.file);
       return backupTo;
