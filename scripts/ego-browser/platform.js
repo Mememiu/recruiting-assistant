@@ -63,7 +63,8 @@ if (require.main === module) {
     if (action === 'guard' && arg && !other) guard(root, arg);
     else if (action === 'run' && arg && !other) locked(root, () => {
       guard(root, arg);
-      const child = require('node:child_process').spawnSync('ego-browser', ['nodejs'], { stdio: 'inherit' });
+      const command = process.platform === 'win32' ? ['sh', '-c', 'exec ego-browser nodejs'] : ['ego-browser', 'nodejs'];
+      const child = require('node:child_process').spawnSync(command[0], command.slice(1), { stdio: 'inherit' });
       if (child.error) throw child.error;
       process.exitCode = child.status ?? 1;
     });
