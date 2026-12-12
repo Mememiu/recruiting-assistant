@@ -1,0 +1,4 @@
+interface:
+  display_name: "招聘岗位与跨 Space 交接"
+  short_description: "核对岗位资料版本，预览跨工作区交接，按岗位查重和回测关键词"
+  default_prompt: "使用 $recruit-import 按岗位编号检查资料版本和待交接批次。"

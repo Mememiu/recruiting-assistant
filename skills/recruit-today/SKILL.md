@@ -32,12 +32,15 @@ node skills/recruit-today/scripts/today-scan.js [工作区路径]
 
 | 事实源 | 取什么 |
 |---|---|
-| `CONTEXT.md` 四、在招岗位与优先级 | 哪些岗在招、优先级、是否「待梳理」 |
+| `CONTEXT.md` 四、在招岗位与优先级 | 岗位编号、别名、优先级、开放状态、资料版 |
+| `01-jd/_versions/`、`runtime/handoffs/` 和 `runtime/reports/*-handoff.md` | 逐岗核验当前资料，显示待交接数量与冲突，和台账人数分列 |
 | `02-sourcing/dedup-ledger.csv` | 各岗待初筛/待过硬门槛/已过初筛/已打招呼人数 |
 | `runtime/inbox.json` | 未读待办人数（按岗位分组，已处理的不计） |
 | `01-jd/_internal/<role>.md` 关键词迭代表 | 最近一轮的有效/无效搜索词（搜够 3 轮提示做市场盘点） |
 
 ## 决策卡的优先级逻辑
+
+跨 Space 待办只建议预览，转 `recruit-import`。即使用户说「按推荐来」也不能代为签收或入账。已编号工作区只给已开放且资料核对一致的岗位推荐后续业务操作。
 
 按「不花钱的优先、时间敏感的优先」排：
 
